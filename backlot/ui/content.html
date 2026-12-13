@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10131b">
+<title>استوديو المحتوى — Backlot</title>
+<link rel="stylesheet" href="/ui/content.css">
+</head>
+<body>
+<main class="content-shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="العودة إلى مكتبة Backlot">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <span>BACKLOT <small>استوديو المحتوى</small></span>
+    </a>
+    <div class="top-actions">
+      <a class="subtle-link" href="/">مكتبة الإنتاجات</a>
+      <button class="primary-button" id="newContent" type="button"><span aria-hidden="true">＋</span> فكرة جديدة</button>
+    </div>
+  </header>
+
+  <section class="intro">
+    <div>
+      <p class="eyebrow">مساحة عملك الإبداعية</p>
+      <h1>خطّط محتواك، <span>واحكِ قصتك.</span></h1>
+      <p class="intro-copy">اجمع أفكار الفيديوهات والنصوص ومواعيد النشر في مكان واحد، واربطها بإنتاجاتك. بياناتك محفوظة محليًا على جهازك.</p>
+    </div>
+    <div class="intro-stamp" aria-hidden="true"><span>STORY</span><strong>→</strong><span>SCREEN</span></div>
+  </section>
+
+  <section class="stats" aria-label="ملخص المحتوى">
+    <article class="stat-box"><span>كل المحتوى</span><strong id="statAll">—</strong><small>عنصر في مكتبتك</small></article>
+    <article class="stat-box"><span>قيد التحضير</span><strong id="statActive">—</strong><small>من الفكرة إلى المراجعة</small></article>
+    <article class="stat-box"><span>جاهز للنشر</span><strong id="statReady">—</strong><small>بانتظار خطوتك التالية</small></article>
+    <article class="stat-box"><span>تم نشره</span><strong id="statPublished">—</strong><small>محتوى مكتمل</small></article>
+  </section>
+
+  <section class="library-section">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">لوحة المحتوى</p>
+        <h2>أفكارك ومشروعاتك</h2>
+      </div>
+      <div class="filters">
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="ابحث في المحتوى..." aria-label="ابحث في المحتوى"></label>
+        <label class="select-wrap"><span class="sr-only">تصفية حسب الحالة</span>
+          <select id="statusFilter">
+            <option value="all">كل الحالات</option>
+            <option value="idea">أفكار</option>
+            <option value="script">كتابة النص</option>
+            <option value="production">قيد الإنتاج</option>
+            <option value="review">مراجعة</option>
+            <option value="published">منشور</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <p class="notice" id="notice" role="status" hidden></p>
+    <div class="content-grid" id="contentGrid" aria-live="polite"></div>
+    <div class="empty-state" id="emptyState" hidden>
+      <span class="empty-icon" aria-hidden="true">✳</span>
+      <h3 id="emptyTitle">مساحتك جاهزة لأول فكرة</h3>
+      <p id="emptyCopy">أضف فكرة فيديو، اكتب نصّها، ثم اربطها بإنتاجك عند بدء العمل.</p>
+      <button class="primary-button" id="emptyCreate" type="button">أضف أول فكرة</button>
+    </div>
+  </section>
+
+  <footer class="footer-note">لا يتم النشر تلقائيًا. أنت تتحكم في كل خطوة، من الفكرة حتى رفع الفيديو.</footer>
+</main>
+
+<dialog id="contentDialog" class="content-dialog">
+  <form id="contentForm">
+    <div class="dialog-heading">
+      <div><p class="eyebrow">مساحة آمنة لأفكارك</p><h2 id="dialogTitle">إضافة فكرة</h2></div>
+      <button class="icon-button" id="closeDialog" type="button" aria-label="إغلاق">×</button>
+    </div>
+    <input id="contentId" type="hidden">
+    <label class="field"><span>عنوان المحتوى <b>*</b></span><input id="fieldTitle" name="title" maxlength="160" required placeholder="مثال: حكاية الفانوس الأزرق"></label>
+    <label class="field"><span>الفكرة أو الوصف</span><textarea id="fieldTopic" name="topic" rows="2" maxlength="500" placeholder="ما القصة أو الفكرة التي تريد إيصالها؟"></textarea></label>
+    <div class="field-row">
+      <label class="field"><span>المنصة</span><select id="fieldPlatform" name="platform">
+        <option value="youtube_shorts">YouTube Shorts</option>
+        <option value="youtube">YouTube</option>
+        <option value="instagram">Instagram Reels</option>
+        <option value="tiktok">TikTok</option>
+        <option value="other">أخرى</option>
+      </select></label>
+      <label class="field"><span>الحالة</span><select id="fieldStatus" name="status">
+        <option value="idea">فكرة</option>
+        <option value="script">كتابة النص</option>
+        <option value="production">قيد الإنتاج</option>
+        <option value="review">مراجعة</option>
+        <option value="published">منشور</option>
+      </select></label>
+    </div>
+    <div class="field-row">
+      <label class="field"><span>موعد النشر (اختياري)</span><input id="fieldDate" name="due_date" type="date"></label>
+      <label class="field"><span>إنتاج مرتبط (اختياري)</span><select id="fieldProject" name="project_id"><option value="">بدون إنتاج مرتبط</option></select></label>
+    </div>
+    <label class="field"><span>النص أو السيناريو</span><textarea id="fieldScript" name="script" rows="7" maxlength="20000" placeholder="اكتب السرد أو الحوار هنا..."></textarea></label>
+    <p class="form-error" id="formError" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button class="subtle-button" id="cancelDialog" type="button">إلغاء</button>
+      <button class="primary-button" id="saveContent" type="submit">حفظ المحتوى</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="/ui/content.js"></script>
+</body>
+</html>

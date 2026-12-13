@@ -9,15 +9,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import tempfile
+import threading
 import time
 from contextlib import asynccontextmanager, suppress
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from backlot.state import (
     PROJECTS_DIR,
@@ -30,7 +36,11 @@ from backlot.state import (
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
+CONTENT_FILE = Path(
+    os.environ.get("BACKLOT_CONTENT_FILE") or (REPO_ROOT / ".backlot" / "content.json")
+)
 THUMB_WIDTHS = (320, 640, 960)
+_content_lock = threading.Lock()
 
 # Paths inside a project whose changes are pure noise for the board.
 _IGNORE_PARTS = {"node_modules", ".git", "__pycache__", ".cache"}
@@ -84,6 +94,68 @@ hub = ChangeHub()
 # Library summaries are expensive to derive (full state parse per project);
 # cache per project and invalidate from the watcher.
 _summary_cache: dict[str, dict] = {}
+
+
+class ContentPayload(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    topic: str = Field(default="", max_length=500)
+    script: str = Field(default="", max_length=20000)
+    platform: Literal[
+        "youtube", "youtube_shorts", "instagram", "tiktok", "other"
+    ] = "youtube_shorts"
+    status: Literal["idea", "script", "production", "review", "published"] = "idea"
+    due_date: date | None = None
+    project_id: str | None = Field(default=None, max_length=100)
+
+
+def _read_content_items() -> list[dict]:
+    if not CONTENT_FILE.is_file():
+        return []
+    try:
+        payload = json.loads(CONTENT_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="content store could not be read") from exc
+    if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+        raise HTTPException(status_code=500, detail="content store has an invalid format")
+    return payload
+
+
+def _write_content_items(items: list[dict]) -> None:
+    CONTENT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=CONTENT_FILE.parent,
+            prefix=f".{CONTENT_FILE.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temp_path = Path(handle.name)
+            json.dump(items, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temp_path, CONTENT_FILE)
+    except OSError as exc:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="content store could not be saved") from exc
+
+
+def _payload_values(payload: ContentPayload) -> dict:
+    values = payload.model_dump(mode="json")
+    values["title"] = values["title"].strip()
+    values["topic"] = values["topic"].strip()
+    values["script"] = values["script"].strip()
+    if not values["title"]:
+        raise HTTPException(status_code=422, detail="title must not be blank")
+    project_id = values["project_id"]
+    if project_id is not None:
+        if not project_id.strip():
+            values["project_id"] = None
+        else:
+            _safe_project_dir(project_id)
+    return values
 
 
 def _invalidate_summary(project_id: str) -> None:
@@ -183,6 +255,47 @@ def create_app() -> FastAPI:
     @app.get("/api/projects")
     async def projects() -> list:
         return await asyncio.to_thread(_cached_summaries)
+
+    @app.get("/api/content")
+    async def content_items() -> list[dict]:
+        with _content_lock:
+            return _read_content_items()
+
+    @app.post("/api/content", status_code=201)
+    async def create_content(payload: ContentPayload) -> dict:
+        values = _payload_values(payload)
+        now = datetime.now(timezone.utc).isoformat()
+        item = {"id": uuid4().hex, **values, "created_at": now, "updated_at": now}
+        with _content_lock:
+            items = _read_content_items()
+            items.insert(0, item)
+            _write_content_items(items)
+        hub.publish("content-manager")
+        return item
+
+    @app.put("/api/content/{content_id}")
+    async def update_content(content_id: str, payload: ContentPayload) -> dict:
+        values = _payload_values(payload)
+        with _content_lock:
+            items = _read_content_items()
+            item = next((entry for entry in items if entry.get("id") == content_id), None)
+            if item is None:
+                raise HTTPException(status_code=404, detail="content item not found")
+            item.update(values)
+            item["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _write_content_items(items)
+        hub.publish("content-manager")
+        return item
+
+    @app.delete("/api/content/{content_id}", status_code=204)
+    async def delete_content(content_id: str) -> None:
+        with _content_lock:
+            items = _read_content_items()
+            remaining = [entry for entry in items if entry.get("id") != content_id]
+            if len(remaining) == len(items):
+                raise HTTPException(status_code=404, detail="content item not found")
+            _write_content_items(remaining)
+        hub.publish("content-manager")
 
     @app.get("/api/project/{project_id}/state")
     async def project_state(project_id: str) -> dict:
@@ -294,6 +407,10 @@ def create_app() -> FastAPI:
     async def board_page_path(project_path: str) -> HTMLResponse:
         return _ui_html("board.html", ("board.css", "board.js"))
 
+    @app.get("/content")
+    async def content_page() -> HTMLResponse:
+        return _ui_html("content.html", ("content.css", "content.js"))
+
     @app.get("/")
     async def library_page() -> HTMLResponse:
         return _ui_html("index.html", ("board.css", "library.js"))
@@ -309,7 +426,7 @@ def create_app() -> FastAPI:
     async def ui_no_cache(request, call_next):
         response = await call_next(request)
         path = request.url.path
-        if path == "/" or path.startswith("/ui") or path.startswith("/p/"):
+        if path in {"/", "/content"} or path.startswith("/ui") or path.startswith("/p/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 

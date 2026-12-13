@@ -38,6 +38,7 @@ def client(projects_root, monkeypatch):
         return None
 
     monkeypatch.setattr(server_mod, "_watch_projects", no_watch)
+    monkeypatch.setattr(server_mod, "CONTENT_FILE", projects_root.parent / "content.json")
     with TestClient(server_mod.create_app(), base_url="http://127.0.0.1:4750") as c:
         yield c
 
@@ -151,6 +152,70 @@ class TestBacklotServerApi:
         passthrough = client.get("/thumb/film/artifacts/note.txt")
         assert passthrough.status_code == 200
         assert passthrough.content == b"hello"
+
+
+class TestContentManagerApi:
+    def test_content_page_and_empty_store(self, client):
+        page = client.get("/content")
+        assert page.status_code == 200
+        assert 'lang="ar" dir="rtl"' in page.text
+        assert "content.js?v=" in page.text
+        assert client.get("/api/content").json() == []
+
+    def test_create_update_and_delete_content(self, client, projects_root):
+        _make_project(projects_root, "short-film")
+        payload = {
+            "title": "  حكاية الفانوس  ",
+            "topic": "قصة قصيرة عن المشاركة",
+            "script": "يجد سامر فانوسًا أزرق.",
+            "platform": "youtube_shorts",
+            "status": "idea",
+            "due_date": "2026-12-20",
+            "project_id": "short-film",
+        }
+
+        created = client.post("/api/content", json=payload)
+
+        assert created.status_code == 201
+        item = created.json()
+        assert item["title"] == "حكاية الفانوس"
+        assert item["project_id"] == "short-film"
+        assert item["due_date"] == "2026-12-20"
+        assert item["id"]
+        assert client.get("/api/content").json() == [item]
+
+        payload["title"] = "حكاية الفانوس - النسخة النهائية"
+        payload["status"] = "review"
+        updated = client.put(f"/api/content/{item['id']}", json=payload)
+        assert updated.status_code == 200
+        assert updated.json()["title"] == payload["title"]
+        assert updated.json()["status"] == "review"
+        assert updated.json()["updated_at"] >= item["updated_at"]
+
+        deleted = client.delete(f"/api/content/{item['id']}")
+        assert deleted.status_code == 204
+        assert client.get("/api/content").json() == []
+
+    def test_content_rejects_blank_title_unknown_project_and_bad_status(self, client):
+        base = {"title": "فكرة جديدة"}
+        assert client.post("/api/content", json={"title": "   "}).status_code == 422
+        assert client.post("/api/content", json={**base, "project_id": "../outside"}).status_code == 400
+        assert client.post("/api/content", json={**base, "project_id": "missing"}).status_code == 404
+        assert client.post("/api/content", json={**base, "status": "unpublished"}).status_code == 422
+        assert client.put("/api/content/missing", json=base).status_code == 404
+        assert client.delete("/api/content/missing").status_code == 404
+
+    def test_content_store_is_persistent_and_corruption_is_reported(self, client, projects_root):
+        payload = {"title": "مقطع جديد", "status": "script"}
+        created = client.post("/api/content", json=payload)
+        assert created.status_code == 201
+        store = projects_root.parent / "content.json"
+        assert json.loads(store.read_text(encoding="utf-8"))[0]["id"] == created.json()["id"]
+
+        store.write_text("{", encoding="utf-8")
+        response = client.get("/api/content")
+        assert response.status_code == 500
+        assert response.json()["detail"] == "content store could not be read"
 
 
 class TestBacklotHostValidation:

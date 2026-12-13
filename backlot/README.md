@@ -8,8 +8,15 @@ derived from what the pipeline already writes to `projects/<id>/`.
 ```bash
 python -m backlot open <project-id>   # start server if needed + open browser
 python -m backlot open                # library view (all projects)
+python -m backlot content             # open the content manager
 python -m backlot serve --port 4750   # run the server in the foreground
 ```
+
+The content manager at `/content` keeps ideas, scripts, platform, status,
+planned dates, and links to production projects in `.backlot/content.json`.
+It is a local planning tool; it does not publish to social platforms or start
+paid provider jobs. Set `BACKLOT_CONTENT_FILE` to use a different local JSON
+file, for example when running isolated test instances.
 
 Backlot binds to `127.0.0.1` and accepts HTTP requests only for `127.0.0.1`
 or `localhost`, on the selected port. Other `Host` headers receive HTTP 400
